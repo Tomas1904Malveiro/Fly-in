@@ -1,7 +1,31 @@
 from src.parser.parser import MapParser
-from src.pathfinding.pathfinder import PathFinder
+from src.parser.errors import ParseError
+from src.scheduling.scheduler import Scheduler
+from src.simulation.simulation import Simulation
+from src.models.graph import Graph
+import sys
 
-graph = MapParser().parse_file("maps/hard/01_maze_nightmare.txt")
-assert graph.start is not None and graph.end is not None
-path = PathFinder(graph).shortest_path(graph.start, graph.end)
-print(" -> ".join(z.name for z in path or []))
+
+class FlyIn:
+    def run(self, argv: list[str]) -> int:
+        if len(argv) != 2:
+            sys.stderr.write("Must be 2 parameters")
+            return 2
+
+        try:
+            MapParser.parse_file(sys.argv[1])
+        except ParseError as e:
+            sys.stderr.write(f"Error: {e}")
+            return 1
+
+        plans = Scheduler(Graph).plan_all()
+        if plans is None:
+            sys.stderr.write("no path from start to end")
+            return 1
+
+        print(Simulation(plans).lines())
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(FlyIn().run(sys.argv))
