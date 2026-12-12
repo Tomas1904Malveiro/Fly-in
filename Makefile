@@ -1,4 +1,4 @@
-MAP ?= maps/easy_01.txt
+MAP ?= maps/easy/01_linear_path.txt
 
 install:
 	python3 -m pip install -r requirements.txt

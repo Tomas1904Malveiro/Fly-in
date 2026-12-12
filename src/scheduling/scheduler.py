@@ -31,8 +31,9 @@ class Scheduler:
         if path is None:
             return None
 
+        path_cost: int = 0
         for zone in path[1:]:
-            path_cost: int = sum(zone.move_cost)
+            path_cost += zone.move_cost
 
         table: ReservationTable = ReservationTable()
         last_finish: int = 0
