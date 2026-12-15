@@ -1,5 +1,6 @@
 from pathlib import Path
 import pygame
+import sys
 
 ASSETS_DIR: Path = Path(__file__).resolve().parents[2] / "assets"
 
@@ -21,6 +22,7 @@ class Assets:
             image: pygame.Surface = pygame.image.load(str(ASSETS_DIR / name))
             return image.convert_alpha()
         except (pygame.error, FileNotFoundError):
+            print(f"warning: could not load {name}", file=sys.stderr)
             return None
 
     def _load_background(

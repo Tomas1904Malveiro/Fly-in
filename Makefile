@@ -1,7 +1,8 @@
-MAP ?= maps/easy/01_linear_path.txt
+MAP = maps/easy/01_linear_path.txt
 
 install:
-	python3 -m pip install -r requirements.txt
+	python3 -m venv venv
+	venv/bin/python -m pip install -r requirements.txt
 
 run:
 	python3 main.py $(MAP)
