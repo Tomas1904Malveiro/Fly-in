@@ -1,12 +1,15 @@
+from math import cos, pi, sin
 from src.assets.assets import Assets
 from src.models.connection import Connection
 from src.models.graph import Graph
-from src.models.zone import Zone
+from src.models.zone import Zone, ZoneType
+from src.scheduling.scheduler import Move
+from src.simulation.simulation import Simulation
 import pygame
 
 
 class GraphicalRenderer:
-    """Draws the network (and later the drones) in a pygame window."""
+    """Draws the map and animates the planned drone movements."""
 
     WIDTH: int = 1280
     HEIGHT: int = 720
@@ -14,43 +17,67 @@ class GraphicalRenderer:
     MAX_SCALE: float = 180.0
     ZONE_RADIUS: int = 20
     FPS: int = 60
+    TURN_MS: int = 700
 
-    def __init__(self, graph: Graph) -> None:
-        """Open the window and prepare the coordinate conversion."""
+    def __init__(self, graph: Graph, plans: list[list[Move]]) -> None:
+        """Open the window and prepare the planned simulation."""
         self.graph = graph
+        self.turn_tokens: list[list[str]] = Simulation(plans).turn_tokens()
+        self.current_turn: int = 0
+        self.paused: bool = False
+        self.elapsed_ms: int = 0
+        self.fullscreen: bool = False
+        self.windowed_size: tuple[int, int] = (self.WIDTH, self.HEIGHT)
+
+        start: Zone | None = graph.start
+        assert start is not None
+        self.drone_positions: dict[int, tuple[float, float] | None] = {
+            drone_id: (float(start.x), float(start.y))
+            for drone_id in range(1, graph.nb_drones + 1)
+        }
+
         pygame.init()
         self.screen: pygame.Surface = pygame.display.set_mode(
-            (self.WIDTH, self.HEIGHT)
+            self.windowed_size, pygame.RESIZABLE
         )
         pygame.display.set_caption("Fly-in")
         self.clock: pygame.time.Clock = pygame.time.Clock()
         self.font: pygame.font.Font = pygame.font.Font(None, 22)
-        self.assets: Assets = Assets((self.WIDTH, self.HEIGHT))
+        self.assets: Assets = Assets(self.screen.get_size())
 
         self.min_x: int = 0
         self.min_y: int = 0
         self.scale: float = 1.0
         self.offset_x: float = 0.0
         self.offset_y: float = 0.0
-        self._compute_scale()
+        self.background: pygame.Surface | None = None
+        self._update_layout()
 
-    def _compute_scale(self) -> None:
-        """Work out how map coordinates become pixels."""
-        xs: list[int] = [z.x for z in self.graph.zones.values()]
-        ys: list[int] = [z.y for z in self.graph.zones.values()]
+    def _update_layout(self) -> None:
+        """Recalculate map placement and background for the current window."""
+        xs: list[int] = [zone.x for zone in self.graph.zones.values()]
+        ys: list[int] = [zone.y for zone in self.graph.zones.values()]
         self.min_x, self.min_y = min(xs), min(ys)
         range_x: int = max(xs) - self.min_x
         range_y: int = max(ys) - self.min_y
 
-        avail_w: float = self.WIDTH - 2 * self.MARGIN
-        avail_h: float = self.HEIGHT - 2 * self.MARGIN
+        width, height = self.screen.get_size()
+        avail_w: float = max(width - 2 * self.MARGIN, 1)
+        avail_h: float = max(height - 2 * self.MARGIN, 1)
         self.scale = min(
             avail_w / max(range_x, 1),
             avail_h / max(range_y, 1),
             self.MAX_SCALE,
         )
-        self.offset_x = (self.WIDTH - range_x * self.scale) / 2
-        self.offset_y = (self.HEIGHT - range_y * self.scale) / 2
+        self.offset_x = (width - range_x * self.scale) / 2
+        self.offset_y = (height - range_y * self.scale) / 2
+
+        if self.assets.background is not None:
+            self.background = pygame.transform.smoothscale(
+                self.assets.background, (width, height)
+            )
+        else:
+            self.background = None
 
     def _to_pixel(self, x: float, y: float) -> tuple[int, int]:
         """Convert map coordinates to screen pixels."""
@@ -59,22 +86,51 @@ class GraphicalRenderer:
         return round(px), round(py)
 
     def _color(self, name: str | None, default: str = "gray") -> pygame.Color:
-        """Return the color for a name, or the default if it is unknown."""
+        """Return the requested color or a default if it is unknown."""
         try:
             return pygame.Color(name or default)
         except ValueError:
             return pygame.Color(default)
 
     def _draw_background(self) -> None:
-        """Draw the space background (or a flat color without image)."""
-        if self.assets.background is not None:
-            self.screen.blit(self.assets.background, (0, 0))
+        """Draw the background image or a flat color."""
+        if self.background is not None:
+            self.screen.blit(self.background, (0, 0))
         else:
             self.screen.fill((5, 5, 20))
 
+    def _draw_text(
+        self,
+        text: str,
+        center: tuple[int, int],
+        color: tuple[int, int, int] = (255, 255, 255),
+    ) -> None:
+        """Draw text centered on a point."""
+        label: pygame.Surface = self.font.render(text, True, color)
+        self.screen.blit(label, label.get_rect(center=center))
+
+    def _draw_halo(
+        self, center: tuple[int, int], color: pygame.Color, radius: int
+    ) -> None:
+        """Draw a soft glow around a zone."""
+        reach: int = radius + 16
+        glow: pygame.Surface = pygame.Surface(
+            (reach * 2, reach * 2), pygame.SRCALPHA
+        )
+        steps: int = 8
+        for i in range(steps):
+            alpha: int = 10 + i * 7
+            current: int = reach - i * (reach - radius) // steps
+            pygame.draw.circle(
+                glow,
+                (color.r, color.g, color.b, alpha),
+                (reach, reach),
+                current,
+            )
+        self.screen.blit(glow, glow.get_rect(center=center))
+
     def _draw_connections(self) -> None:
-        """Draw every connection, below the zones."""
-        conn: Connection
+        """Draw all connections beneath the zones."""
         for conn in self.graph.connections.values():
             start_px: tuple[int, int] = self._to_pixel(
                 conn.zone_a.x, conn.zone_a.y
@@ -82,49 +138,98 @@ class GraphicalRenderer:
             end_px: tuple[int, int] = self._to_pixel(
                 conn.zone_b.x, conn.zone_b.y
             )
-            dimmed: bool = conn.zone_a.is_blocked or conn.zone_b.is_blocked
-            color: tuple[int, int, int] = (50, 50, 60)
-            if not dimmed:
-                color = (90, 110, 160)
-            pygame.draw.line(self.screen, color, start_px, end_px, 3)
-            # TODO 1: brilho. Desenha primeiro uma linha mais larga e
-            #   escura por baixo, e depois a fina e clara por cima.
-            # TODO 2: se conn.max_link_capacity > 1, escrever o número
-            #   no ponto médio da ligação.
+            blocked: bool = conn.zone_a.is_blocked or conn.zone_b.is_blocked
+            if blocked:
+                pygame.draw.line(
+                    self.screen, (50, 50, 60), start_px, end_px, 2
+                )
+                continue
+
+            glow: tuple[int, int, int] = (35, 50, 90)
+            core: tuple[int, int, int] = (110, 140, 210)
+            pygame.draw.line(self.screen, glow, start_px, end_px, 9)
+            pygame.draw.line(self.screen, core, start_px, end_px, 3)
+
+            if conn.max_link_capacity > 1:
+                mid: tuple[int, int] = (
+                    (start_px[0] + end_px[0]) // 2,
+                    (start_px[1] + end_px[1]) // 2,
+                )
+                pygame.draw.circle(self.screen, (20, 25, 50), mid, 13)
+                pygame.draw.circle(self.screen, core, mid, 13, 1)
+                self._draw_text(str(conn.max_link_capacity), mid)
+
+    def _is_dead_end(self, zone: Zone) -> bool:
+        """Return whether a regular zone has at most one connection."""
+        if zone.is_start or zone.is_end or zone.is_blocked:
+            return False
+        return len(self.graph.connections_of(zone)) <= 1
 
     def _draw_zones(self) -> None:
-        """Draw every zone."""
-        zone: Zone
+        """Draw zones, including blocked zones and dead ends."""
         for zone in self.graph.zones.values():
-            if zone.is_blocked:
+            if zone.is_blocked or self._is_dead_end(zone):
                 self._draw_blocked(zone)
+                label: str = "BLOCKED" if zone.is_blocked else "DEAD END"
+                self._draw_text(
+                    zone.name,
+                    (self._to_pixel(zone.x, zone.y)[0],
+                     self._to_pixel(zone.x, zone.y)[1] + self.ZONE_RADIUS + 14),
+                )
+                self._draw_text(
+                    label,
+                    (self._to_pixel(zone.x, zone.y)[0],
+                     self._to_pixel(zone.x, zone.y)[1] - self.ZONE_RADIUS - 14),
+                    (255, 190, 130),
+                )
             else:
-                self._draw_zone(zone)
+                self._draw_reachable_zone(zone)
 
-    def _draw_zone(self, zone: Zone) -> None:
-        """Draw a reachable zone as a disc in its own color."""
+    def _draw_reachable_zone(self, zone: Zone) -> None:
+        """Draw a reachable zone with its label and type."""
         center: tuple[int, int] = self._to_pixel(zone.x, zone.y)
         color: pygame.Color = self._color(zone.color)
-        pygame.draw.circle(self.screen, color, center, self.ZONE_RADIUS)
-        pygame.draw.circle(
-            self.screen, (255, 255, 255), center, self.ZONE_RADIUS, 2
-        )
-        label: pygame.Surface = self.font.render(
-            zone.name, True, (255, 255, 255)
-        )
-        rect: pygame.Rect = label.get_rect(
-            center=(center[0], center[1] + self.ZONE_RADIUS + 14)
-        )
-        self.screen.blit(label, rect)
-        # TODO 3: halo à volta da zona (círculos concêntricos numa
-        #   Surface com pygame.SRCALPHA, colados com blit).
-        # TODO 4: distinguir os tipos pelo anel: restricted a vermelho,
-        #   priority mais grosso ou duplo.
-        # TODO 5: start e end maiores, com o texto "START" / "GOAL".
-        # TODO 6: se zone.max_drones > 1, escrever o número ao lado.
+        radius: int = self.ZONE_RADIUS
+        if zone.is_start or zone.is_end:
+            radius += 6
+
+        self._draw_halo(center, color, radius)
+        pygame.draw.circle(self.screen, color, center, radius)
+
+        ring_color: tuple[int, int, int] = (255, 255, 255)
+        ring_width: int = 2
+        if zone.zone_type == ZoneType.RESTRICTED:
+            ring_color = (255, 70, 70)
+            ring_width = 4
+        elif zone.zone_type == ZoneType.PRIORITY:
+            pygame.draw.circle(
+                self.screen, (255, 215, 0), center, radius + 5, 2
+            )
+        pygame.draw.circle(self.screen, ring_color, center, radius, ring_width)
+
+        self._draw_text(zone.name, (center[0], center[1] + radius + 14))
+
+        tag: str = ""
+        tag_color: tuple[int, int, int] = (120, 255, 140)
+        if zone.is_start:
+            tag = "START"
+        elif zone.is_end:
+            tag = "GOAL"
+            tag_color = (255, 210, 90)
+        if tag:
+            self._draw_text(
+                tag, (center[0], center[1] - radius - 14), tag_color
+            )
+
+        capacity: int | None = zone.capacity
+        if capacity is not None and capacity > 1:
+            badge: tuple[int, int] = (center[0] + radius, center[1] - radius)
+            pygame.draw.circle(self.screen, (20, 25, 50), badge, 13)
+            pygame.draw.circle(self.screen, (255, 255, 255), badge, 13, 1)
+            self._draw_text(f"x{capacity}", badge)
 
     def _draw_blocked(self, zone: Zone) -> None:
-        """Draw a blocked zone as a black hole."""
+        """Draw a blocked zone or dead end as a black hole."""
         center: tuple[int, int] = self._to_pixel(zone.x, zone.y)
         hole: pygame.Surface | None = self.assets.black_hole
         if hole is not None:
@@ -135,21 +240,158 @@ class GraphicalRenderer:
             self.screen, (255, 140, 40), center, self.ZONE_RADIUS, 3
         )
 
+    def _advance_turn(self) -> None:
+        """Apply all drone movements for the next simulation turn."""
+        if self.current_turn >= len(self.turn_tokens):
+            return
+
+        for token in self.turn_tokens[self.current_turn]:
+            drone_text, label = token.split("-", 1)
+            drone_id: int = int(drone_text[1:])
+
+            if label in self.graph.zones:
+                zone: Zone = self.graph.zones[label]
+                end: Zone | None = self.graph.end
+                self.drone_positions[drone_id] = (
+                    None if zone is end else (float(zone.x), float(zone.y))
+                )
+                continue
+
+            origin_name, separator, destination_name = label.partition("-")
+            if not separator:
+                continue
+
+            origin: Zone | None = self.graph.zones.get(origin_name)
+            destination: Zone | None = self.graph.zones.get(destination_name)
+            if origin is None or destination is None:
+                continue
+
+            self.drone_positions[drone_id] = (
+                (origin.x + destination.x) / 2,
+                (origin.y + destination.y) / 2,
+            )
+
+        self.current_turn += 1
+
+    def _draw_drones(self) -> None:
+        """Draw drones with spacing when they share the same position."""
+        groups: dict[tuple[float, float], list[int]] = {}
+        for drone_id, position in self.drone_positions.items():
+            if position is not None:
+                groups.setdefault(position, []).append(drone_id)
+
+        for position, drone_ids in groups.items():
+            center_x, center_y = self._to_pixel(*position)
+            count: int = len(drone_ids)
+            spread: float = max(38.0, count * 8.0)
+
+            for index, drone_id in enumerate(sorted(drone_ids)):
+                if count == 1:
+                    offset_x: float = 0.0
+                    offset_y: float = 0.0
+                else:
+                    angle: float = 2 * pi * index / count
+                    offset_x = cos(angle) * spread
+                    offset_y = sin(angle) * spread
+
+                center: tuple[int, int] = (
+                    round(center_x + offset_x),
+                    round(center_y + offset_y),
+                )
+                ship: pygame.Surface | None = self.assets.ship
+                if ship is not None:
+                    rect: pygame.Rect = ship.get_rect(center=center)
+                    self.screen.blit(ship, rect)
+                else:
+                    pygame.draw.circle(
+                        self.screen, (255, 245, 120), center, 8
+                    )
+                self._draw_text(
+                    f"D{drone_id}",
+                    (center[0], center[1] - 25),
+                )
+
+    def _draw_status(self) -> None:
+        """Draw the turn counter and keyboard controls."""
+        total: int = len(self.turn_tokens)
+        state: str = "Paused" if self.paused else "Playing"
+        if self.current_turn >= total:
+            state = "Finished"
+
+        width, height = self.screen.get_size()
+        self._draw_text(
+            f"Turn {self.current_turn}/{total}  |  {state}",
+            (width // 2, 28),
+        )
+        self._draw_text(
+            "SPACE: pause/resume   RIGHT: next turn   R: restart   "
+            "F11: fullscreen   ESC: quit",
+            (width // 2, height - 24),
+        )
+
+    def _restart(self) -> None:
+        """Return all drones and the turn counter to their initial state."""
+        start: Zone | None = self.graph.start
+        assert start is not None
+
+        for drone_id in self.drone_positions:
+            self.drone_positions[drone_id] = (float(start.x), float(start.y))
+        self.current_turn = 0
+        self.elapsed_ms = 0
+        self.paused = False
+
+    def _toggle_fullscreen(self) -> None:
+        """Switch between the resizable window and fullscreen."""
+        if self.fullscreen:
+            self.screen = pygame.display.set_mode(
+                self.windowed_size, pygame.RESIZABLE
+            )
+            self.fullscreen = False
+        else:
+            self.windowed_size = self.screen.get_size()
+            self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+            self.fullscreen = True
+        self._update_layout()
+
     def run(self) -> None:
-        """Run the window loop until the user closes it."""
+        """Run the animation until the user closes the window."""
         running: bool = True
         try:
             while running:
-                self.clock.tick(self.FPS)
+                elapsed: int = self.clock.tick(self.FPS)
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         running = False
-                    if event.type == pygame.KEYDOWN:
+                    elif event.type == pygame.VIDEORESIZE:
+                        if not self.fullscreen:
+                            self.screen = pygame.display.set_mode(
+                                event.size, pygame.RESIZABLE
+                            )
+                            self._update_layout()
+                    elif event.type == pygame.KEYDOWN:
                         if event.key == pygame.K_ESCAPE:
                             running = False
+                        elif event.key == pygame.K_F11:
+                            self._toggle_fullscreen()
+                        elif event.key == pygame.K_SPACE:
+                            self.paused = not self.paused
+                        elif event.key == pygame.K_RIGHT:
+                            self._advance_turn()
+                            self.elapsed_ms = 0
+                        elif event.key == pygame.K_r:
+                            self._restart()
+
+                if not self.paused and self.current_turn < len(self.turn_tokens):
+                    self.elapsed_ms += elapsed
+                    if self.elapsed_ms >= self.TURN_MS:
+                        self._advance_turn()
+                        self.elapsed_ms = 0
+
                 self._draw_background()
                 self._draw_connections()
                 self._draw_zones()
+                self._draw_drones()
+                self._draw_status()
                 pygame.display.flip()
         finally:
             pygame.quit()

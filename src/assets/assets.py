@@ -2,7 +2,7 @@ from pathlib import Path
 import pygame
 import sys
 
-ASSETS_DIR: Path = Path(__file__).resolve().parents[2] / "assets"
+ASSETS_DIR = Path(__file__).resolve().parent
 
 
 class Assets:
@@ -51,7 +51,7 @@ class Assets:
 
     def _load_black_hole(self, diameter: int) -> pygame.Surface | None:
         """Cut the black hole to a soft-edged circle and scale it."""
-        image: pygame.Surface | None = self._load("black_hole.jpg")
+        image: pygame.Surface | None = self._load("black_hole.png")
         if image is None:
             return None
 
