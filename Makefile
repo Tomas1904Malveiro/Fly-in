@@ -1,4 +1,4 @@
-MAP = maps/hard/01_maze_nightmare.txt
+MAP = maps/easy/01_linear_path.txt
 
 install:
 	python3 -m venv venv

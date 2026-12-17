@@ -27,6 +27,7 @@ class GraphicalRenderer:
         self.elapsed_ms: int = 0
         self.fullscreen: bool = False
         self.windowed_size: tuple[int, int] = (self.WIDTH, self.HEIGHT)
+        self.single_step: bool = False
 
         start: Zone | None = graph.start
         assert start is not None
@@ -34,6 +35,10 @@ class GraphicalRenderer:
             drone_id: (float(start.x), float(start.y))
             for drone_id in range(1, graph.nb_drones + 1)
         }
+        self.drone_motions: dict[
+            int,
+            tuple[tuple[float, float], tuple[float, float]],
+        ] = {}
 
         pygame.init()
         self.screen: pygame.Surface = pygame.display.set_mode(
@@ -50,7 +55,9 @@ class GraphicalRenderer:
         self.offset_x: float = 0.0
         self.offset_y: float = 0.0
         self.background: pygame.Surface | None = None
+
         self._update_layout()
+        self._advance_turn()
 
     def _update_layout(self) -> None:
         """Recalculate map placement and background for the current window."""
@@ -169,19 +176,10 @@ class GraphicalRenderer:
         for zone in self.graph.zones.values():
             if zone.is_blocked or self._is_dead_end(zone):
                 self._draw_blocked(zone)
-                label: str = "BLOCKED" if zone.is_blocked else "DEAD END"
+                center: tuple[int, int] = self._to_pixel(zone.x, zone.y)
                 self._draw_text(
                     zone.name,
-                    (self._to_pixel(zone.x, zone.y)[0],
-                     self._to_pixel(zone.x, zone.y)[1] +
-                     self.ZONE_RADIUS + 14),
-                )
-                self._draw_text(
-                    label,
-                    (self._to_pixel(zone.x, zone.y)[0],
-                     self._to_pixel(zone.x, zone.y)[1] -
-                     self.ZONE_RADIUS - 14),
-                    (255, 190, 130),
+                    (center[0], center[1] + self.ZONE_RADIUS + 14),
                 )
             else:
                 self._draw_reachable_zone(zone)
@@ -242,75 +240,81 @@ class GraphicalRenderer:
         )
 
     def _advance_turn(self) -> None:
-        """Apply all drone movements for the next simulation turn."""
+        """Start animating every drone movement in the next turn."""
         if self.current_turn >= len(self.turn_tokens):
             return
+
+        self.drone_motions.clear()
+        self.elapsed_ms = 0
 
         for token in self.turn_tokens[self.current_turn]:
             drone_text, label = token.split("-", 1)
             drone_id: int = int(drone_text[1:])
+            start: tuple[float, float] | None = self.drone_positions[drone_id]
+
+            if start is None:
+                continue
+
+            target: tuple[float, float] | None = None
 
             if label in self.graph.zones:
                 zone: Zone = self.graph.zones[label]
-                end: Zone | None = self.graph.end
-                self.drone_positions[drone_id] = (
-                    None if zone is end else (float(zone.x), float(zone.y))
+                target = (float(zone.x), float(zone.y))
+                if zone is self.graph.end:
+                    self.drone_positions[drone_id] = None
+                else:
+                    self.drone_positions[drone_id] = target
+
+            else:
+                origin_name, separator, destination_name = label.partition("-")
+                if not separator:
+                    continue
+
+                origin: Zone | None = self.graph.zones.get(origin_name)
+                destination: Zone | None = self.graph.zones.get(destination_name)
+                if origin is None or destination is None:
+                    continue
+
+                target = (
+                    (origin.x + destination.x) / 2,
+                    (origin.y + destination.y) / 2,
                 )
-                continue
+                self.drone_positions[drone_id] = target
 
-            origin_name, separator, destination_name = label.partition("-")
-            if not separator:
-                continue
-
-            origin: Zone | None = self.graph.zones.get(origin_name)
-            destination: Zone | None = self.graph.zones.get(destination_name)
-            if origin is None or destination is None:
-                continue
-
-            self.drone_positions[drone_id] = (
-                (origin.x + destination.x) / 2,
-                (origin.y + destination.y) / 2,
-            )
+            if target is not None:
+                self.drone_motions[drone_id] = (start, target)
 
         self.current_turn += 1
 
     def _draw_drones(self) -> None:
-        """Draw drones with spacing when they share the same position."""
-        groups: dict[tuple[float, float], list[int]] = {}
+        """Draw drones at their interpolated positions."""
+        progress: float = min(self.elapsed_ms / self.TURN_MS, 1.0)
+
         for drone_id, position in self.drone_positions.items():
-            if position is not None:
-                groups.setdefault(position, []).append(drone_id)
+            motion = self.drone_motions.get(drone_id)
 
-        for position, drone_ids in groups.items():
-            center_x, center_y = self._to_pixel(*position)
-            count: int = len(drone_ids)
-            spread: float = max(38.0, count * 8.0)
-
-            for index, drone_id in enumerate(sorted(drone_ids)):
-                if count == 1:
-                    offset_x: float = 0.0
-                    offset_y: float = 0.0
-                else:
-                    angle: float = 2 * pi * index / count
-                    offset_x = cos(angle) * spread
-                    offset_y = sin(angle) * spread
-
-                center: tuple[int, int] = (
-                    round(center_x + offset_x),
-                    round(center_y + offset_y),
+            if motion is not None:
+                start, target = motion
+                position = (
+                    start[0] + (target[0] - start[0]) * progress,
+                    start[1] + (target[1] - start[1]) * progress,
                 )
-                ship: pygame.Surface | None = self.assets.ship
-                if ship is not None:
-                    rect: pygame.Rect = ship.get_rect(center=center)
-                    self.screen.blit(ship, rect)
-                else:
-                    pygame.draw.circle(
-                        self.screen, (255, 245, 120), center, 8
-                    )
-                self._draw_text(
-                    f"D{drone_id}",
-                    (center[0], center[1] - 25),
+
+            if position is None:
+                continue
+
+            center: tuple[int, int] = self._to_pixel(*position)
+            ship: pygame.Surface | None = self.assets.ship
+
+            if ship is not None:
+                rect: pygame.Rect = ship.get_rect(center=center)
+                self.screen.blit(ship, rect)
+            else:
+                pygame.draw.circle(
+                    self.screen, (255, 245, 120), center, 8
                 )
+
+            self._draw_text(f"D{drone_id}", (center[0], center[1] - 25))
 
     def _draw_status(self) -> None:
         """Draw the turn counter and keyboard controls."""
@@ -337,9 +341,13 @@ class GraphicalRenderer:
 
         for drone_id in self.drone_positions:
             self.drone_positions[drone_id] = (float(start.x), float(start.y))
+
+        self.drone_motions.clear()
         self.current_turn = 0
         self.elapsed_ms = 0
+        self.single_step = False
         self.paused = False
+        self._advance_turn()
 
     def _toggle_fullscreen(self) -> None:
         """Switch between the resizable window and fullscreen."""
@@ -360,36 +368,55 @@ class GraphicalRenderer:
         try:
             while running:
                 elapsed: int = self.clock.tick(self.FPS)
+
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         running = False
+
                     elif event.type == pygame.VIDEORESIZE:
                         if not self.fullscreen:
                             self.screen = pygame.display.set_mode(
                                 event.size, pygame.RESIZABLE
                             )
                             self._update_layout()
+
                     elif event.type == pygame.KEYDOWN:
                         if event.key == pygame.K_ESCAPE:
                             running = False
+
                         elif event.key == pygame.K_F11:
                             self._toggle_fullscreen()
+
                         elif event.key == pygame.K_SPACE:
                             self.paused = not self.paused
-                        elif event.key == pygame.K_RIGHT:
-                            self._advance_turn()
-                            self.elapsed_ms = 0
+
+                        elif event.key == pygame.K_RIGHT and self.paused:
+                            if (
+                                self.drone_motions
+                                and self.elapsed_ms < self.TURN_MS
+                            ):
+                                self.single_step = True
+                            else:
+                                self._advance_turn()
+                                self.single_step = True
+
+                            self.paused = False
+
                         elif event.key == pygame.K_r:
                             self._restart()
 
-                if (
-                    not self.paused and
-                    self.current_turn < len(self.turn_tokens)
-                ):
-                    self.elapsed_ms += elapsed
+                if not self.paused and self.drone_motions:
+                    self.elapsed_ms = min(
+                        self.elapsed_ms + elapsed,
+                        self.TURN_MS,
+                    )
+
                     if self.elapsed_ms >= self.TURN_MS:
-                        self._advance_turn()
-                        self.elapsed_ms = 0
+                        if self.single_step:
+                            self.paused = True
+                            self.single_step = False
+                        elif self.current_turn < len(self.turn_tokens):
+                            self._advance_turn()
 
                 self._draw_background()
                 self._draw_connections()
