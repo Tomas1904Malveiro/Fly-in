@@ -63,7 +63,9 @@ class Assets:
 
         for i in range(feather):
             alpha: int = 255 * (i + 1) // feather
-            pygame.draw.circle(mask, (255, 255, 255, alpha), center, radius - i)
+            pygame.draw.circle(
+                mask, (255, 255, 255, alpha), center, radius - i
+            )
 
         image.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
         return pygame.transform.smoothscale(image, (diameter, diameter))

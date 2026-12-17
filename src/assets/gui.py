@@ -1,6 +1,5 @@
 from math import cos, pi, sin
 from src.assets.assets import Assets
-from src.models.connection import Connection
 from src.models.graph import Graph
 from src.models.zone import Zone, ZoneType
 from src.scheduling.scheduler import Move
@@ -174,12 +173,14 @@ class GraphicalRenderer:
                 self._draw_text(
                     zone.name,
                     (self._to_pixel(zone.x, zone.y)[0],
-                     self._to_pixel(zone.x, zone.y)[1] + self.ZONE_RADIUS + 14),
+                     self._to_pixel(zone.x, zone.y)[1] +
+                     self.ZONE_RADIUS + 14),
                 )
                 self._draw_text(
                     label,
                     (self._to_pixel(zone.x, zone.y)[0],
-                     self._to_pixel(zone.x, zone.y)[1] - self.ZONE_RADIUS - 14),
+                     self._to_pixel(zone.x, zone.y)[1] -
+                     self.ZONE_RADIUS - 14),
                     (255, 190, 130),
                 )
             else:
@@ -381,7 +382,10 @@ class GraphicalRenderer:
                         elif event.key == pygame.K_r:
                             self._restart()
 
-                if not self.paused and self.current_turn < len(self.turn_tokens):
+                if (
+                    not self.paused and
+                    self.current_turn < len(self.turn_tokens)
+                ):
                     self.elapsed_ms += elapsed
                     if self.elapsed_ms >= self.TURN_MS:
                         self._advance_turn()

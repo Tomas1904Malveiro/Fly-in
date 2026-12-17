@@ -51,7 +51,9 @@ class Graph:
         if conn.zone_a is conn.zone_b:
             raise ValueError(f"zone '{conn.zone_a.name}' linked to itself")
         if conn.key in self.connections:
-            raise ValueError(f"duplicate connection '{conn.name_from(conn.zone_a)}'")
+            raise ValueError(f"duplicate connection "
+                             f"'{conn.name_from(conn.zone_a)}'")
+
         self.connections[conn.key] = conn
         self._adjacency[conn.zone_a.name].append(conn)
         self._adjacency[conn.zone_b.name].append(conn)

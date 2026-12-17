@@ -13,6 +13,7 @@ class Move:
     turn: int
     label: str
 
+
 class Scheduler:
     """Plans drones one at a time, respecting earlier reservations."""
 
@@ -141,7 +142,7 @@ class Scheduler:
                 zone_after: Zone = self.graph.zones[after[0]]
                 conn = self.graph.get_connection(zone_before, zone_after)
 
-                assert conn is not None 
+                assert conn is not None
                 moves.append(Move(before[1] + 1, conn.name_from(zone_before)))
 
             moves.append(Move(after[1], after[0]))
