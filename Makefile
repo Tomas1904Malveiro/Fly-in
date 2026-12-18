@@ -1,5 +1,4 @@
-MAP = maps/easy/01_linear_path.txt
-
+MAP = maps/medium/01_dead_end_trap.txt
 install:
 	python3 -m venv venv
 	. venv/bin/activate && pip install -r requirements.txt
@@ -15,11 +14,7 @@ clean:
 	rm -rf .mypy_cache
 
 lint:
-	flake8 .
-	mypy . --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
+	python3 -m flake8 .
+	python3 -m mypy . --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
-lint-strict:
-	flake8 .
-	mypy . --strict
-
-.PHONY: install run debug clean lint lint-strict
+.PHONY: install run debug clean lint

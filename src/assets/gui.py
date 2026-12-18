@@ -1,4 +1,3 @@
-from math import cos, pi, sin
 from src.assets.assets import Assets
 from src.models.graph import Graph
 from src.models.zone import Zone, ZoneType
@@ -271,13 +270,13 @@ class GraphicalRenderer:
                     continue
 
                 origin: Zone | None = self.graph.zones.get(origin_name)
-                destination: Zone | None = self.graph.zones.get(destination_name)
-                if origin is None or destination is None:
+                dest: Zone | None = self.graph.zones.get(destination_name)
+                if origin is None or dest is None:
                     continue
 
                 target = (
-                    (origin.x + destination.x) / 2,
-                    (origin.y + destination.y) / 2,
+                    (origin.x + dest.x) / 2,
+                    (origin.y + dest.y) / 2,
                 )
                 self.drone_positions[drone_id] = target
 
