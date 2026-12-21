@@ -1,13 +1,14 @@
+import sys
 from src.models.graph import Graph
 from src.parser.errors import ParseError
 from src.parser.parser import MapParser
 from src.scheduling.scheduler import Move, Scheduler
 from src.simulation.simulation import Simulation
-import sys
+from src.simulation.terminal_renderer import TerminalRenderer
 
 
 class FlyIn:
-    """Entry point for the graphical drone simulation."""
+    """Entry point for the drone simulation."""
 
     def run(self, argv: list[str]) -> int:
         """Run the program and return the exit code."""
@@ -31,12 +32,14 @@ class FlyIn:
             print("Error: no path from start to end", file=sys.stderr)
             return 1
 
+        simulation = Simulation(plans)
+        renderer = TerminalRenderer(graph)
+
         for line in Simulation(plans).lines():
-            print(line)
+            print(renderer.colorize(line))
 
-        from src.assets.gui import GraphicalRenderer
+        print(f"Total turns: {simulation.total_turns}")
 
-        GraphicalRenderer(graph, plans).run()
         return 0
 
 

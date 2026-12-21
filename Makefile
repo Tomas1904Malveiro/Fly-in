@@ -1,20 +1,26 @@
-MAP = maps/medium/01_dead_end_trap.txt
+MAP = maps/easy/01_linear_path.txt
+PYTHON = venv/bin/python
+
 install:
 	python3 -m venv venv
-	. venv/bin/activate && pip install -r requirements.txt
+	$(PYTHON) -m pip install -r requirements.txt
 
 run:
-	. venv/bin/activate && python3 main.py $(MAP)
+	$(PYTHON) main.py $(MAP)
 
 debug:
-	. venv/bin/activate && python3 -m pdb main.py $(MAP)
+	$(PYTHON) -m pdb main.py $(MAP)
 
 clean:
 	find . -type d -name "__pycache__" -prune -exec rm -rf {} +
 	rm -rf .mypy_cache
 
 lint:
-	python3 -m flake8 .
-	python3 -m mypy . --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
+	$(PYTHON) -m flake8 . --exclude=venv
+	$(PYTHON) -m mypy . --exclude '(^|/)venv/' --warn-return-any --warn-unused-ignores --ignore-missing-imports --disallow-untyped-defs --check-untyped-defs
 
-.PHONY: install run debug clean lint
+lint-strict:
+	$(PYTHON) -m flake8 . --exclude=venv
+	$(PYTHON) -m mypy . --exclude '(^|/)venv/' --strict
+
+.PHONY: install run debug clean lint lint-strict
