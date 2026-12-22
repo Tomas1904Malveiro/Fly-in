@@ -90,27 +90,39 @@ class MapParser:
 
     def _parse_metadata(
         self, text: str, allowed_keys: set[str], line_num: int
-    ) -> dict[str, str]:
+            ) -> dict[str, str]:
         """Parse an optional '[key=value ...]' block."""
         if not text:
             return {}
+
         if not (text.startswith("[") and text.endswith("]")):
             raise ParseError(f"invalid metadata '{text}'", line_num)
 
+        content: str = text[1:-1]
+
+        if "[" in content or "]" in content:
+            raise ParseError(f"invalid metadata '{text}'", line_num)
+
         result: dict[str, str] = {}
-        item: str
-        for item in text[1:-1].split():
-            key: str
-            sep: str
-            value: str
+
+        for item in content.split():
             key, sep, value = item.partition("=")
 
-            if not sep or not key or not value:
-                raise ParseError(f"invalid metadata item '{item}'", line_num)
+            if not sep or not key or not value or "=" in value:
+                raise ParseError(
+                    f"invalid metadata item '{item}'", line_num
+                )
+
             if key not in allowed_keys:
-                raise ParseError(f"unknown metadata key '{key}'", line_num)
+                raise ParseError(
+                    f"unknown metadata key '{key}'", line_num
+                )
+
             if key in result:
-                raise ParseError(f"duplicate metadata key '{key}'", line_num)
+                raise ParseError(
+                    f"duplicate metadata key '{key}'", line_num
+                )
+
             result[key] = value
 
         return result

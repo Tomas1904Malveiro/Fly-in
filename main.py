@@ -44,4 +44,8 @@ class FlyIn:
 
 
 if __name__ == "__main__":
-    sys.exit(FlyIn().run(sys.argv))
+    try:
+        sys.exit(FlyIn().run(sys.argv))
+    except KeyboardInterrupt:
+        print("\nSimulation interrupted.", file=sys.stderr)
+        sys.exit(130)

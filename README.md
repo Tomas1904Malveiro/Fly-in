@@ -60,7 +60,7 @@ make run MAP=maps/medium/01_dead_end_trap.txt
 You can also run the program directly using the virtual environment
 
 ```bash
-venv/bin/python main.py maps/easy/01_linear_path.txt
+. venv/bin/activate && python3 main.py maps/easy/01_linear_path.txt
 ```
 
 ### Debug
@@ -283,12 +283,14 @@ Fly-in/
 ### Documentation
 
 - [Python heapq documentation](https://docs.python.org/3/library/heapq.html)
+- [Python heapq practice](https://www.w3schools.com/python/ref_module_heapq.asp)
+- [Python property documentation](https://www.geeksforgeeks.org/python/python-property-decorator-property/)
 - [Python enum documentation](https://docs.python.org/3/library/enum.html)
+- [Python frozenset documentation](https://www.w3schools.com/python/python_frozenset.aspl)
 - [Python dataclasses documentation](https://docs.python.org/3/library/dataclasses.html)
 - [Python virtual environments](https://docs.python.org/3/library/venv.html)
 - [Terminal color escape sequences](https://invisible-island.net/xterm/ctlseqs/)
-- [Flake8 documentation](https://flake8.pycqa.org/)
-- [mypy documentation](https://mypy.readthedocs.io/)
+
 
 ### AI Usage
 
@@ -299,7 +301,6 @@ AI assistance was used during development to help with
 - Reviewing code structure and type annotations.
 - Understanding Flake8 and mypy errors.
 - Developing the terminal color renderer.
-- Understanding virtual environments and Makefile commands.
 - Preparing this README.
 
 AI suggestions were reviewed and adapted during development.
