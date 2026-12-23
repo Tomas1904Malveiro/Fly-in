@@ -1,4 +1,5 @@
 import heapq
+import sys
 from dataclasses import dataclass
 from src.models.graph import Graph
 from src.models.zone import Zone, ZoneType
@@ -147,3 +148,95 @@ class Scheduler:
 
             moves.append(Move(after[1], after[0]))
         return moves
+
+    def show_capacity(self, plans: list[list[Move]]) -> None:
+        """Show capacity usage for each drone movement."""
+        graph = self.graph
+        start = graph.start
+        assert start is not None
+
+        positions: dict[int, str | None] = {
+            i: start.name for i in range(len(plans))
+        }
+
+        transit: dict[int, tuple[str, str]] = {}
+
+        turns = max(
+            (move.turn for plan in plans for move in plan),
+            default=0,
+        )
+
+        for turn in range(1, turns + 1):
+            movements: list[
+                tuple[int, str, frozenset[str] | None]
+            ] = []
+            links_used: dict[frozenset[str], int] = {}
+            delivered: dict[str, int] = {}
+
+            for drone_id, plan in enumerate(plans):
+                for move in plan:
+                    if move.turn != turn:
+                        continue
+
+                    target = move.label
+                    link = None
+
+                    if target in graph.zones:
+                        previous = positions[drone_id]
+
+                        if drone_id in transit:
+                            link = frozenset(transit.pop(drone_id))
+                        elif previous is not None:
+                            link = frozenset((previous, target))
+
+                        if graph.zones[target].is_end:
+                            positions[drone_id] = None
+                            delivered[target] = delivered.get(target, 0) + 1
+                        else:
+                            positions[drone_id] = target
+
+                    else:
+                        origin, destination = target.split("-", 1)
+                        transit[drone_id] = (origin, destination)
+                        positions[drone_id] = None
+                        link = frozenset((origin, destination))
+                        target = destination
+
+                    # A restricted arrival frees the link.
+                    if link is not None and drone_id not in transit:
+                        if move.label in graph.zones:
+                            if graph.zones[move.label].move_cost == 2:
+                                movements.append((drone_id, target, link))
+                                continue
+
+                    if link is not None:
+                        links_used[link] = links_used.get(link, 0) + 1
+
+                    movements.append((drone_id, target, link))
+
+            print(f"Turn {turn}:", file=sys.stderr)
+
+            for drone_id, target, link in movements:
+                zone = graph.zones[target]
+                occupied = list(positions.values()).count(target)
+                occupied += delivered.get(target, 0)
+
+                limit = (
+                    "unlimited" if zone.capacity is None
+                    else str(zone.capacity)
+                )
+
+                message = (
+                    f"D{drone_id + 1}-{target} | "
+                    f"Zone {target}: {occupied}/{limit} drones"
+                )
+
+                if link is not None and link in graph.connections:
+                    conn = graph.connections[link]
+                    used = links_used.get(link, 0)
+                    message += (
+                        f", Connection {conn.name_from(conn.zone_a)}: "
+                        f"{used}/{conn.max_link_capacity} capacity used"
+                    )
+
+                print(message, file=sys.stderr)

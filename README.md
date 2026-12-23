@@ -289,7 +289,7 @@ Fly-in/
 - [Python frozenset documentation](https://www.w3schools.com/python/python_frozenset.aspl)
 - [Python dataclasses documentation](https://docs.python.org/3/library/dataclasses.html)
 - [Python virtual environments](https://docs.python.org/3/library/venv.html)
-- [Terminal color escape sequences](https://invisible-island.net/xterm/ctlseqs/)
+- [Terminal color escape sequences](https://www.rapidtables.com/web/color/RGB_Color.html)
 
 
 ### AI Usage
