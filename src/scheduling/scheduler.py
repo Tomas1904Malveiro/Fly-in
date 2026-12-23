@@ -42,15 +42,15 @@ class Scheduler:
         plans: list[list[Move]] = []
 
         for _ in range(self.graph.nb_drones):
-            horizon: int = last_finish + path_cost
-            states: list[tuple[str, int]] = self._plan_drone(table, horizon)
+            limit_turn: int = last_finish + path_cost
+            states: list[tuple[str, int]] = self._plan_drone(table, limit_turn)
             self._reserve(table, states)
             plans.append(self._to_moves(states))
             last_finish = max(last_finish, states[-1][1])
         return plans
 
     def _plan_drone(
-        self, table: ReservationTable, horizon: int
+        self, table: ReservationTable, limit_turn: int
     ) -> list[tuple[str, int]]:
         """Earliest-arrival search over (zone name, turn) states."""
         start: Zone | None = self.graph.start
@@ -74,7 +74,7 @@ class Scheduler:
                 states.reverse()
                 return states
 
-            if turn + 1 <= horizon and table.zone_free(zone, turn + 1):
+            if turn + 1 <= limit_turn and table.zone_free(zone, turn + 1):
                 self._push(heap, previous, state, (name, turn + 1))
 
             for conn in self.graph.connections_of(zone):
@@ -84,7 +84,7 @@ class Scheduler:
                 arrive: int = turn + 1
                 if neighbor.zone_type == ZoneType.RESTRICTED:
                     arrive = turn + 2
-                if arrive > horizon:
+                if arrive > limit_turn:
                     continue
                 if not table.link_free(conn, turn + 1):
                     continue
@@ -92,7 +92,7 @@ class Scheduler:
                     continue
                 self._push(heap, previous, state, (neighbor.name, arrive))
 
-        raise RuntimeError("no schedule found within the horizon")
+        raise RuntimeError("no schedule found within the limit_turn")
 
     def _push(
         self,
