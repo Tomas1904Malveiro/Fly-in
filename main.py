@@ -35,10 +35,8 @@ class FlyIn:
         simulation = Simulation(plans)
         renderer = TerminalRenderer(graph)
 
-        for line in Simulation(plans).lines():
+        for line in simulation.lines():
             print(renderer.colorize(line))
-
-        print(f"Total turns: {simulation.total_turns}")
 
         return 0
 
